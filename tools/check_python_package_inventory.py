@@ -20,6 +20,7 @@ STANDALONE_WHEEL_REQUIRED = {
     "fastdb4py/__init__.py",
     "fastdb4py/cli.py",
     "fastdb4py/column_view.py",
+    "fastdb4py/core/__init__.py",
     "fastdb4py/decorator.py",
     "fastdb4py/feature/__init__.py",
     "fastdb4py/layout.py",
@@ -90,6 +91,7 @@ SDIST_REQUIRED = {
     "python/fastdb4py/payload/_spec.py",
 } | {f"python/{path}" for path in STANDALONE_WHEEL_REQUIRED}
 WHEEL_REQUIRED = {
+    "fastdb4py/core/_swig.py",
     "fastdb4py/payload/__init__.py",
     "fastdb4py/payload/_builder.py",
     "fastdb4py/payload/_codegen.py",
@@ -107,6 +109,9 @@ WHEEL_FORBIDDEN = {
     "fastdb4py/codegen/ts_gen.py",
 }
 SDIST_FORBIDDEN = {f"python/{path}" for path in WHEEL_FORBIDDEN}
+SDIST_FORBIDDEN_GENERATED = {
+    "python/fastdb4py/core/_swig.py",
+}
 FORBIDDEN_PARTS = {
     "__pycache__",
     ".pytest_cache",
@@ -122,6 +127,14 @@ SWIG_DIAGNOSTIC = re.compile(
 )
 NATIVE_ARTIFACT = re.compile(r"\.(?:so(?:\.\d+)*|dylib|dll|pyd)$")
 NORMALIZED_NAME_SEPARATOR = re.compile(r"[-_.]+")
+DIST_NAME_PREFIX = re.compile(
+    r"^\s*([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)(?:\s|$|[\[<>!=~@,()])"
+)
+NUMPY_EXTRA_MARKER = re.compile(
+    r"""(?:\bextra\s*==\s*(['"])numpy\1|(['"])numpy\2\s*==\s*extra\b)""",
+    re.IGNORECASE,
+)
+MARKER_OR = re.compile(r"\bor\b", re.IGNORECASE)
 DIST_AUXILIARY_FILES = {".gitignore"}
 LICENSE_FILES = ("LICENSE", "THIRD_PARTY_NOTICES.txt")
 
@@ -166,10 +179,16 @@ def require_members(names: set[str], required: set[str], label: str) -> None:
         raise CheckError(f"{label} is missing required portable-payload files: {missing}")
 
 
-def reject_members(names: set[str], forbidden: set[str], label: str) -> None:
+def reject_members(
+    names: set[str],
+    forbidden: set[str],
+    label: str,
+    *,
+    reason: str = "removed Python authority",
+) -> None:
     present = sorted(names & forbidden)
     if present:
-        raise CheckError(f"{label} contains removed Python authority: {present}")
+        raise CheckError(f"{label} contains {reason}: {present}")
 
 
 def check_wheel_native_artifacts(names: set[str]) -> None:
@@ -274,6 +293,46 @@ def metadata_identity(contents: bytes, label: str) -> tuple[str, str]:
     return names[0], versions[0]
 
 
+def check_optional_numpy_metadata(contents: bytes, label: str) -> None:
+    metadata = BytesParser(policy=policy.compat32).parsebytes(contents)
+    extras = {
+        canonical_distribution_name(value.strip())
+        for value in metadata.get_all("Provides-Extra", [])
+        if value.strip()
+    }
+    if "numpy" not in extras:
+        raise CheckError(f"{label} must declare Provides-Extra: numpy")
+
+    found_optional_numpy = False
+    for requirement in metadata.get_all("Requires-Dist", []):
+        spec, separator, marker = requirement.partition(";")
+        match = DIST_NAME_PREFIX.match(spec)
+        if match is None:
+            continue
+        if canonical_distribution_name(match.group(1)) != "numpy":
+            continue
+        marker_text = marker.strip()
+        if not separator or not marker_text:
+            raise CheckError(
+                f"{label} must not declare an unconditional numpy dependency: "
+                f"{requirement!r}"
+            )
+        if (
+            NUMPY_EXTRA_MARKER.search(marker_text) is None
+            or MARKER_OR.search(marker_text) is not None
+        ):
+            raise CheckError(
+                f"{label} must gate every numpy dependency on extra == 'numpy': "
+                f"{requirement!r}"
+            )
+        found_optional_numpy = True
+
+    if not found_optional_numpy:
+        raise CheckError(
+            f"{label} must declare a Requires-Dist for numpy under extra 'numpy'"
+        )
+
+
 def artifact_identity(
     sdist: Path, wheel: Path
 ) -> tuple[str, str, str, str]:
@@ -342,7 +401,9 @@ def main() -> int:
         package_info = archive.extractfile(f"{root}/PKG-INFO")
         if package_info is None:
             raise CheckError("sdist is missing its root PKG-INFO")
-        sdist_metadata = metadata_identity(package_info.read(), "sdist PKG-INFO")
+        sdist_metadata_bytes = package_info.read()
+        sdist_metadata = metadata_identity(sdist_metadata_bytes, "sdist PKG-INFO")
+        check_optional_numpy_metadata(sdist_metadata_bytes, "sdist PKG-INFO")
         licenses = {}
         for filename in LICENSE_FILES:
             path = f"{root}/{filename}"
@@ -354,6 +415,12 @@ def main() -> int:
     sdist_names = strip_sdist_root(raw_names, root)
     require_members(sdist_names, SDIST_REQUIRED, "sdist")
     reject_members(sdist_names, SDIST_FORBIDDEN, "sdist")
+    reject_members(
+        sdist_names,
+        SDIST_FORBIDDEN_GENERATED,
+        "sdist",
+        reason="generated SWIG wrapper",
+    )
     reject_debris(sdist_names, "sdist")
 
     with zipfile.ZipFile(wheel) as archive:
@@ -372,9 +439,9 @@ def main() -> int:
             raise CheckError(
                 "wheel must contain exactly one top-level dist-info/METADATA"
             )
-        wheel_metadata = metadata_identity(
-            archive.read(metadata_paths[0]), "wheel METADATA"
-        )
+        wheel_metadata_bytes = archive.read(metadata_paths[0])
+        wheel_metadata = metadata_identity(wheel_metadata_bytes, "wheel METADATA")
+        check_optional_numpy_metadata(wheel_metadata_bytes, "wheel METADATA")
         license_directory = str(PurePosixPath(metadata_paths[0]).parent / "licenses")
         check_license_files({
             filename: archive.read(f"{license_directory}/{filename}")

@@ -45,7 +45,7 @@ Important directories:
 - `python/fastdb4py/serializer.py`
   - graph serialization on top of `fastdb`
 - `python/fastdb4py/core/`
-  - generated binding layer; do not edit manually
+  - tracked lazy PEP 562 facade (`__init__.py`) plus generated SWIG wrapper (`_swig.py`) and compiled native extensions (`_fastdb4py`, `_payload_ext`); do not edit generated files manually
 
 ## Portable payload projection
 
@@ -89,8 +89,14 @@ execution and registry publication are tracked in the [release record](../docs/r
 From PyPI:
 
 ```bash
+# Portable payload API (fastdb4py.payload) and fdb CLI — zero runtime dependencies (no NumPy):
 pip install fastdb4py
+
+# Standalone RecordEngine, ObjectEngine, Table, FastSerializer, and SWIG core APIs:
+pip install 'fastdb4py[numpy]'
 ```
+
+Installing bare `fastdb4py` has zero runtime dependencies (NumPy is not installed at runtime; source builds still require build-time NumPy via `[build-system].requires`, and the single wheel still carries the SWIG binding files on disk). Using `fastdb4py.payload` or the `fdb` CLI never imports or loads NumPy, `fastdb4py.core._swig`, or `fastdb4py.core._fastdb4py`. Accessing NumPy-backed standalone APIs without `fastdb4py[numpy]` raises an `ImportError` pointing to the `fastdb4py[numpy]` extra.
 
 From the repository root during development:
 
@@ -690,8 +696,8 @@ source code.
 
 ## Development notes
 
-- treat `python/fastdb4py/core/` as generated output
+- treat generated artifacts in `python/fastdb4py/core/` (`_swig.py` and compiled native binaries) as build output; `python/fastdb4py/core/__init__.py` is the tracked lazy facade
 - prefer changes in `python/fastdb4py/` unless the bridge itself must change
 - rebuild after C++ or SWIG changes
 - when the C++ core wire format changes, revalidate both Python and TypeScript bindings
-- before publishing `fastdb4py`, bump `pyproject.toml`, refresh `uv.lock`, update the `fastdb4py` changelog section, and confirm the corresponding `py/v<version>` tag does not already exist
+- before publishing `fastdb4py`, bump `pyproject.toml`, refresh `uv.lock`, update the `fastdb4py` changelog section, and confirm the corresponding `v<version>` tag does not already exist

@@ -8,6 +8,7 @@ recursive-include fastcarto/fastdb *
 recursive-include fastcarto/make-fastdb *
 recursive-include fastcarto/dump-fastdb *
 recursive-include python *
+exclude python/fastdb4py/core/_swig.py
 global-exclude *.py[cod]
 global-exclude *.so *.dylib *.dll *.pyd
 global-exclude .DS_Store

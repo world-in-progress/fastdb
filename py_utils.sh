@@ -17,7 +17,7 @@ if [[ "$1" == "--clean" ]]; then
     rm -rf ./dist
     rm -rf ./.pytest_cache
     rm -rf ./fastcarto/build
-    rm -rf ./python/fastdb4py/core
+    find ./python/fastdb4py/core -mindepth 1 ! -name '__init__.py' -exec rm -rf {} + 2>/dev/null || true
     rm -rf ./python/fastdb4py.egg-info
     rm -rf .venv
     rm -rf .uv_cache

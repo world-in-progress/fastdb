@@ -37,7 +37,7 @@ REQUIRED_PROOFS = {
 MAVEN_PATH = f"{MAVEN_GROUP.replace('.', '/')}/{MAVEN_ARTIFACT}"
 MAVEN_REPOSITORY = "https://repo1.maven.org/maven2"
 CENTRAL_PUBLISHER = "https://central.sonatype.com/api/v1/publisher"
-MAVEN_USER_AGENT = "fastdb-release/0.4.0 (https://github.com/world-in-progress/fastdb)"
+MAVEN_USER_AGENT = "fastdb-release/0.4.1 (https://github.com/world-in-progress/fastdb)"
 
 
 def request_json(url: str, *, token: str | None = None, missing_ok: bool = False, data: bytes | None = None, no_cache: bool = False) -> dict | None:

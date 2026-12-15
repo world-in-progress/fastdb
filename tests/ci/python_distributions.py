@@ -20,7 +20,20 @@ from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 import zipfile
 
-from release_artifacts import FRAGMENT_SCHEMA, PYTHON_ABIS, WHEEL_PLATFORM_TARGETS, WHEEL_PYTHON_ABIS, ReleaseError, check_wheel_extensions, check_windows_binary, digest, file_record, wheel_identity, write_json
+from release_artifacts import (
+    FRAGMENT_SCHEMA,
+    PYTHON_ABIS,
+    WHEEL_PLATFORM_TARGETS,
+    WHEEL_PYTHON_ABIS,
+    ReleaseError,
+    check_optional_numpy_distribution_metadata,
+    check_wheel_extensions,
+    check_windows_binary,
+    digest,
+    file_record,
+    wheel_identity,
+    write_json,
+)
 
 
 DEFAULT_BUILD = " ".join(abi + "-*" for abi in PYTHON_ABIS)
@@ -72,10 +85,12 @@ def source_version(source: Path) -> str:
     return tomllib.loads((source / "pyproject.toml").read_text())["project"]["version"]
 
 
-def check_metadata(data: bytes, version: str, name: str) -> None:
+def check_metadata(data: bytes, version: str, name: str, *, source: Path | None = None) -> None:
     metadata = BytesParser().parsebytes(data)
     if metadata["Name"] != "fastdb4py" or metadata["Version"] != version:
         raise ReleaseError(f"Distribution metadata does not match source: {name}")
+    if source is not None:
+        check_optional_numpy_distribution_metadata(data, name, source=source)
 
 
 def inventory(directory: Path, source: Path, build: str, platforms: str) -> list[dict]:
@@ -99,7 +114,7 @@ def inventory(directory: Path, source: Path, build: str, platforms: str) -> list
                 metadata = [name for name in wheel.namelist() if name.endswith(".dist-info/METADATA")]
                 if len(metadata) != 1:
                     raise ReleaseError(f"Wheel must have exactly one METADATA: {path.name}")
-                check_metadata(wheel.read(metadata[0]), version, path.name)
+                check_metadata(wheel.read(metadata[0]), version, path.name, source=source)
                 check_wheel_extensions(wheel, identity[1], path.name, source=source)
             seen.add(identity)
             record = file_record(path, kind="python-wheel")
@@ -109,7 +124,7 @@ def inventory(directory: Path, source: Path, build: str, platforms: str) -> list
                 metadata = archive.extractfile(f"fastdb4py-{version}/PKG-INFO")
                 if metadata is None:
                     raise ReleaseError("sdist omits PKG-INFO")
-                check_metadata(metadata.read(), version, path.name)
+                check_metadata(metadata.read(), version, path.name, source=source)
             found_sdist = True
             record = file_record(path, kind="python-sdist")
         else:

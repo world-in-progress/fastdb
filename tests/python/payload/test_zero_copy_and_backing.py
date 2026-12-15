@@ -1,3 +1,4 @@
+import array
 import ctypes
 import gc
 from hashlib import sha256
@@ -6,9 +7,14 @@ import mmap
 import threading
 import weakref
 
-import numpy as np
+try:
+    import numpy as np
+except ModuleNotFoundError:
+    np = None
+
 import pytest
 
+from fastdb4py.core import _payload_ext
 from fastdb4py.payload import (
     BuildPolicy,
     Builder,
@@ -68,7 +74,8 @@ def image(request):
 
 
 def address(buffer):
-    return np.frombuffer(buffer, dtype=np.uint8).ctypes.data
+    _, addr, _ = _payload_ext.input_buffer(buffer)
+    return addr
 
 
 def aligned_buffer(size, alignment):
@@ -82,7 +89,11 @@ def aligned_buffer(size, alignment):
     pytest.param(bytes, id="bytes"),
     pytest.param(memoryview, id="memoryview"),
     pytest.param(bytearray, id="bytearray"),
-    pytest.param(lambda data: np.frombuffer(data, dtype=np.uint8), id="ndarray"),
+    pytest.param(
+        lambda data: np.frombuffer(data, dtype=np.uint8),
+        id="ndarray",
+        marks=pytest.mark.skipif(np is None, reason="numpy is not installed"),
+    ),
 ])
 def test_external_bytes_build_matches_value_bytes(profile, make_source):
     fields = [
@@ -225,9 +236,17 @@ def test_large_external_bytes_builds_into_direct_backing():
                         assert view == source
 
 
-def test_external_and_access_share_the_original_address(image):
+@pytest.mark.parametrize("make_source", [
+    pytest.param(memoryview, id="memoryview"),
+    pytest.param(
+        lambda data: np.frombuffer(data, dtype=np.uint8),
+        id="ndarray",
+        marks=pytest.mark.skipif(np is None, reason="numpy is not installed"),
+    ),
+])
+def test_external_and_access_share_the_original_address(image, make_source):
     spec, _, binary = image
-    source = np.frombuffer(binary, dtype=np.uint8)
+    source = make_source(binary)
     external = ExternalBytes(source)
     with Payload.open_external(spec, external) as payload, payload.memoryview() as whole:
         assert whole.readonly
@@ -248,17 +267,36 @@ def test_external_and_access_share_the_original_address(image):
                         assert offset + len(span) <= len(whole)
 
 
-def test_external_freezes_writable_sources(image):
+@pytest.mark.parametrize("make_writable", [
+    pytest.param(bytearray, id="bytearray"),
+    pytest.param(
+        lambda data: np.frombuffer(bytearray(data), dtype=np.uint8),
+        id="ndarray",
+        marks=pytest.mark.skipif(np is None, reason="numpy is not installed"),
+    ),
+])
+def test_external_freezes_writable_sources(image, make_writable):
     spec, _, binary = image
-    source = np.frombuffer(bytearray(binary), dtype=np.uint8)
+    source = make_writable(binary)
     frozen = ExternalBytes(source)
-    source[:] = 0
+    if isinstance(source, bytearray):
+        source[:] = bytes(len(source))
+    else:
+        source[:] = 0
     with Payload.open_external(spec, frozen) as payload, payload.memoryview() as view:
         assert view == binary
         assert address(view) != address(source)
 
 
-def test_last_derived_export_unpins_external_buffer(image):
+@pytest.mark.parametrize("make_consumer", [
+    pytest.param(lambda view, exporter: memoryview(exporter), id="memoryview"),
+    pytest.param(
+        lambda view, exporter: np.frombuffer(view, dtype=np.uint8),
+        id="ndarray",
+        marks=pytest.mark.skipif(np is None, reason="numpy is not installed"),
+    ),
+])
+def test_last_derived_export_unpins_external_buffer(image, make_consumer):
     spec, _, binary = image
     storage = mmap.mmap(-1, len(binary))
     storage[:] = binary
@@ -270,7 +308,7 @@ def test_last_derived_export_unpins_external_buffer(image):
     access = field.acquire()
     view = access.memoryview()
     exporter = view.obj
-    array = np.frombuffer(view, dtype=np.uint8)
+    derived_consumer = make_consumer(view, exporter)
 
     del external, payload
     assert reference() is None
@@ -288,11 +326,13 @@ def test_last_derived_export_unpins_external_buffer(image):
         access.memoryview()
     assert view == CONTENT
     view.release()
-    assert array.tobytes() == CONTENT
+    assert derived_consumer.tobytes() == CONTENT
     with pytest.raises(BufferError):
         readonly.release()
 
-    del array
+    if isinstance(derived_consumer, memoryview):
+        derived_consumer.release()
+    del derived_consumer
     readonly.release()
     storage.close()
     with pytest.raises(BufferError, match="released"):
@@ -328,7 +368,15 @@ def test_invalidation_drains_exports(image):
             payload.memoryview()
 
 
-def test_sync_buffer_calls_release_and_leave_no_ctypes_cycle(image):
+@pytest.mark.parametrize("make_weak_source", [
+    pytest.param(memoryview, id="memoryview"),
+    pytest.param(
+        lambda data: np.frombuffer(data, dtype=np.uint8),
+        id="ndarray",
+        marks=pytest.mark.skipif(np is None, reason="numpy is not installed"),
+    ),
+])
+def test_sync_buffer_calls_release_and_leave_no_ctypes_cycle(image, make_weak_source):
     spec, _, binary = image
     opaque = b"\xa7" * 12_901
     tracked_types = (ctypes.c_uint8 * len(binary), ctypes.c_uint8 * len(opaque))
@@ -340,7 +388,7 @@ def test_sync_buffer_calls_release_and_leave_no_ctypes_cycle(image):
     gc.disable()
     try:
         before = arrays()
-        source = np.frombuffer(binary, dtype=np.uint8)
+        source = make_weak_source(binary)
         reference = weakref.ref(source)
         with Payload.open_copy(spec, source) as payload:
             del source
@@ -348,12 +396,12 @@ def test_sync_buffer_calls_release_and_leave_no_ctypes_cycle(image):
             assert payload.binary_bytes() == binary
         with compile_spec("record.v1", [entry("data", "bytes")]) as bytes_spec:
             with Builder.create(bytes_spec) as builder:
-                source = np.frombuffer(opaque, dtype=np.uint8)
+                source = make_weak_source(opaque)
                 reference = weakref.ref(source)
                 builder.entry_begin(0, 1).value_bytes(source)
                 del source
                 assert reference() is None
-        source = np.frombuffer(binary, dtype=np.uint8)
+        source = make_weak_source(binary)
         reference = weakref.ref(source)
         external = ExternalBytes(source)
         del source
@@ -366,17 +414,32 @@ def test_sync_buffer_calls_release_and_leave_no_ctypes_cycle(image):
             gc.enable()
 
 
-def test_compile_and_fixed_run_consume_buffer_inputs_synchronously():
+@pytest.mark.parametrize("buffer_kind", [
+    pytest.param("stdlib", id="stdlib"),
+    pytest.param(
+        "ndarray",
+        id="ndarray",
+        marks=pytest.mark.skipif(np is None, reason="numpy is not installed"),
+    ),
+])
+def test_compile_and_fixed_run_consume_buffer_inputs_synchronously(buffer_kind):
     with compile_spec("record.v1", [entry("values", "u16", nullable=True)]) as spec:
-        source = np.frombuffer(spec.canonical_json(), dtype=np.uint8)
+        if buffer_kind == "ndarray":
+            source = np.frombuffer(spec.canonical_json(), dtype=np.uint8)
+            data = np.array([2, 3, 5], dtype=np.uint16)
+        else:
+            source = memoryview(spec.canonical_json())
+            data = array.array("H", [2, 3, 5])
         with CompiledSpec.compile(source) as compiled:
             assert spec.sha256() == compiled.sha256()
-        data = np.array([2, 3, 5], dtype=np.uint16)
         validity = bytearray(b"\x05")
         with Builder.create(spec) as builder:
             with memoryview(data) as values, memoryview(validity) as bits:
                 builder.entry_begin(0, 3).value_fixed_run(FixedRun(values, 3, 2, bits))
-            data[:] = 0
+            if buffer_kind == "ndarray":
+                data[:] = 0
+            else:
+                data[:] = array.array("H", [0, 0, 0])
             validity[:] = b"\x00"
             with builder.freeze() as plan, plan.execute(BuildPolicy.REQUIRE_DIRECT).payload as payload:
                 with payload.entry_view(0) as view:

@@ -53,7 +53,11 @@ parser, layout, and digest implementation.
 **Python** (from [PyPI](https://pypi.org/project/fastdb4py/)):
 
 ```bash
-uv pip install fastdb4py   # or: pip install fastdb4py
+# Portable payload API (fastdb4py.payload) and fdb CLI — no NumPy required:
+uv pip install fastdb4py            # or: pip install fastdb4py
+
+# Standalone RecordEngine / ObjectEngine / Table / FastSerializer APIs:
+uv pip install 'fastdb4py[numpy]'   # or: pip install 'fastdb4py[numpy]'
 ```
 
 **TypeScript** (from [npm](https://www.npmjs.com/package/fastdb4ts)):
@@ -69,7 +73,7 @@ set `FASTDB_PAYLOAD_LINK_MODE=system` and set
 `FASTDB_PAYLOAD_SYSTEM_LIB_DIR` to the absolute extracted `lib` directory. See the
 [linking contract](bindings/rust/fastdb-sys/README.md) for details.
 
-**Java 17+** — add `io.github.world-in-progress:fastdb-java:0.4.0` as a Maven
+**Java 17+** — add `io.github.world-in-progress:fastdb-java:0.4.1` as a Maven
 dependency. The release JAR loads its bundled native library on Linux x86_64,
 macOS arm64, and Windows x64.
 [Java build and runtime instructions](bindings/java/README.md)

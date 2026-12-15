@@ -54,13 +54,13 @@ class ReleaseInventoryTests(unittest.TestCase):
             pom.parent.mkdir(parents=True)
             original = (release.ROOT / "bindings/java/pom.xml").read_text()
             with patch.object(release, "ROOT", root):
-                self.assertEqual(release.version(include_java=False), "0.4.0")
+                self.assertEqual(release.version(include_java=False), "0.4.1")
                 pom.write_text(original)
-                self.assertEqual(release.version(), "0.4.0")
+                self.assertEqual(release.version(), "0.4.1")
                 for bad, message in (
                     (original.replace("io.github.world-in-progress", "example"), "POM coordinates"),
                     (original.replace("<artifactId>fastdb-java", "<artifactId>other"), "POM coordinates"),
-                    (original.replace("<version>0.4.0", "<version>0.4.1"), "versions must match"),
+                    (original.replace("<version>0.4.1", "<version>0.4.2"), "versions must match"),
                     ("<invalid", "Invalid Java POM"),
                 ):
                     pom.write_text(bad)
@@ -91,7 +91,7 @@ class ReleaseInventoryTests(unittest.TestCase):
 
     def test_main_jar_requires_class_notices_and_all_native_libraries(self):
         with tempfile.TemporaryDirectory() as directory:
-            jar = Path(directory) / "fastdb-java-0.4.0.jar"
+            jar = Path(directory) / "fastdb-java-0.4.1.jar"
             members = self.java_members()
             for missing in (None, *members):
                 with zipfile.ZipFile(jar, "w") as archive:
@@ -99,12 +99,12 @@ class ReleaseInventoryTests(unittest.TestCase):
                         if name != missing:
                             archive.writestr(name, contents)
                 if missing is None:
-                    release.inspect_java_jar(jar, "0.4.0")
+                    release.inspect_java_jar(jar, "0.4.1")
                     with self.assertRaisesRegex(release.ReleaseError, "JAR name/version"):
-                        release.inspect_java_jar(jar, "0.4.1")
+                        release.inspect_java_jar(jar, "0.4.2")
                 else:
                     with self.subTest(missing=missing), self.assertRaisesRegex(release.ReleaseError, missing):
-                        release.inspect_java_jar(jar, "0.4.0")
+                        release.inspect_java_jar(jar, "0.4.1")
             for name, contents, message in (
                 ("META-INF/LICENSE", b"rewritten", "original LICENSE"),
                 ("META-INF/THIRD_PARTY_NOTICES.txt", b"rewritten", "original THIRD_PARTY_NOTICES"),
@@ -118,16 +118,16 @@ class ReleaseInventoryTests(unittest.TestCase):
                     for member, value in {**members, name: contents}.items():
                         archive.writestr(member, value)
                 with self.subTest(member=name), self.assertRaisesRegex(release.ReleaseError, message):
-                    release.inspect_java_jar(jar, "0.4.0")
+                    release.inspect_java_jar(jar, "0.4.1")
 
     def test_java_fragment_preserves_original_pom_and_package_hashes(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
             names = {
-                "fastdb-java-0.4.0.jar": "maven-jar",
-                "fastdb-java-0.4.0-sources.jar": "maven-sources",
-                "fastdb-java-0.4.0-javadoc.jar": "maven-javadoc",
-                "fastdb-java-0.4.0.pom": "maven-pom",
+                "fastdb-java-0.4.1.jar": "maven-jar",
+                "fastdb-java-0.4.1-sources.jar": "maven-sources",
+                "fastdb-java-0.4.1-javadoc.jar": "maven-javadoc",
+                "fastdb-java-0.4.1.pom": "maven-pom",
             }
             contents_by_kind = {
                 "maven-jar": self.java_members(),
@@ -150,38 +150,46 @@ class ReleaseInventoryTests(unittest.TestCase):
                 self.assertEqual({item["name"]: item["kind"] for item in fragment["artifacts"]}, names)
                 self.assertTrue(all(item["sha256"] == release.digest(output / item["name"])
                                     for item in fragment["artifacts"]))
-                with zipfile.ZipFile(output / "fastdb-java-0.4.0-sources.jar", "w") as archive:
+                with zipfile.ZipFile(output / "fastdb-java-0.4.1-sources.jar", "w") as archive:
                     for member, contents in {**self.java_sources_members(),
                                              "META-INF/native/linux-x86_64/libfastdb_java.so": elf_x86_64_image()}.items():
                         archive.writestr(member, contents)
                 with self.assertRaisesRegex(release.ReleaseError, "must not bundle native"):
                     release.record_part(output, "java", None)
-                with zipfile.ZipFile(output / "fastdb-java-0.4.0-sources.jar", "w") as archive:
+                with zipfile.ZipFile(output / "fastdb-java-0.4.1-sources.jar", "w") as archive:
                     archive.writestr("io/fastdb/payload/CompiledSpec.java", b"package io.fastdb.payload;")
                 with self.assertRaisesRegex(release.ReleaseError, "META-INF/LICENSE"):
                     release.record_part(output, "java", None)
-                with zipfile.ZipFile(output / "fastdb-java-0.4.0-sources.jar", "w") as archive:
+                with zipfile.ZipFile(output / "fastdb-java-0.4.1-sources.jar", "w") as archive:
                     for member, contents in self.java_sources_members().items():
                         archive.writestr(member, contents)
-                with zipfile.ZipFile(output / "fastdb-java-0.4.0-javadoc.jar", "w") as archive:
+                with zipfile.ZipFile(output / "fastdb-java-0.4.1-javadoc.jar", "w") as archive:
                     archive.writestr("index.html", b"docs")
                     archive.writestr("META-INF/native/macos-arm64/libfastdb_java.dylib", macho_arm64_image())
                 with self.assertRaisesRegex(release.ReleaseError, "must not bundle native"):
                     release.record_part(output, "java", None)
-                with zipfile.ZipFile(output / "fastdb-java-0.4.0-javadoc.jar", "w") as archive:
+                with zipfile.ZipFile(output / "fastdb-java-0.4.1-javadoc.jar", "w") as archive:
                     for member, contents in self.java_javadoc_members().items():
                         archive.writestr(member, contents)
-                (output / "fastdb-java-0.4.0.pom").write_text("<project/>")
+                (output / "fastdb-java-0.4.1.pom").write_text("<project/>")
                 with self.assertRaisesRegex(release.ReleaseError, "differs from the source POM"):
                     release.record_part(output, "java", None)
 
     def test_repaired_wheel_preserves_license_texts(self):
         with tempfile.TemporaryDirectory() as directory:
             wheel = Path(directory) / "fastdb4py-0.2.0-cp312-cp312-manylinux_2_17_x86_64.whl"
+            metadata = (
+                "Name: fastdb4py\n"
+                "Version: 0.2.0\n"
+                "Provides-Extra: numpy\n"
+                'Requires-Dist: numpy; extra == "numpy"\n'
+            )
             for notice in (None, b"replaced original text", (release.ROOT / "THIRD_PARTY_NOTICES.txt").read_bytes()):
                 with zipfile.ZipFile(wheel, "w") as archive:
-                    archive.writestr("fastdb4py-0.2.0.dist-info/METADATA", "Name: fastdb4py\nVersion: 0.2.0\n")
+                    archive.writestr("fastdb4py-0.2.0.dist-info/METADATA", metadata)
                     archive.writestr("fastdb4py/payload/__init__.py", "")
+                    archive.writestr("fastdb4py/core/__init__.py", "")
+                    archive.writestr("fastdb4py/core/_swig.py", "")
                     archive.writestr("fastdb4py/core/_fastdb4py.so", b"native fixture")
                     archive.writestr("fastdb4py/core/_payload_ext.so", b"native payload fixture")
                     archive.writestr("fastdb4py-0.2.0.dist-info/licenses/LICENSE", (release.ROOT / "LICENSE").read_bytes())
@@ -192,6 +200,30 @@ class ReleaseInventoryTests(unittest.TestCase):
                         release.inspect_wheel(wheel, "0.2.0")
                 else:
                     self.assertEqual(release.inspect_wheel(wheel, "0.2.0"), "cp312")
+
+            # Current 0.4.1+ source rejects wheels missing _swig.py or requiring numpy unconditionally.
+            with zipfile.ZipFile(wheel, "w") as archive:
+                archive.writestr("fastdb4py-0.2.0.dist-info/METADATA", metadata)
+                archive.writestr("fastdb4py/payload/__init__.py", "")
+                archive.writestr("fastdb4py/core/__init__.py", "")
+                archive.writestr("fastdb4py/core/_fastdb4py.so", b"native fixture")
+                archive.writestr("fastdb4py/core/_payload_ext.so", b"native payload fixture")
+                archive.writestr("fastdb4py-0.2.0.dist-info/licenses/LICENSE", (release.ROOT / "LICENSE").read_bytes())
+                archive.writestr("fastdb4py-0.2.0.dist-info/licenses/THIRD_PARTY_NOTICES.txt", (release.ROOT / "THIRD_PARTY_NOTICES.txt").read_bytes())
+            with self.assertRaisesRegex(release.ReleaseError, "fastdb4py/core/_swig.py"):
+                release.inspect_wheel(wheel, "0.2.0")
+
+            with zipfile.ZipFile(wheel, "w") as archive:
+                archive.writestr("fastdb4py-0.2.0.dist-info/METADATA", "Name: fastdb4py\nVersion: 0.2.0\nRequires-Dist: numpy\n")
+                archive.writestr("fastdb4py/payload/__init__.py", "")
+                archive.writestr("fastdb4py/core/__init__.py", "")
+                archive.writestr("fastdb4py/core/_swig.py", "")
+                archive.writestr("fastdb4py/core/_fastdb4py.so", b"native fixture")
+                archive.writestr("fastdb4py/core/_payload_ext.so", b"native payload fixture")
+                archive.writestr("fastdb4py-0.2.0.dist-info/licenses/LICENSE", (release.ROOT / "LICENSE").read_bytes())
+                archive.writestr("fastdb4py-0.2.0.dist-info/licenses/THIRD_PARTY_NOTICES.txt", (release.ROOT / "THIRD_PARTY_NOTICES.txt").read_bytes())
+            with self.assertRaisesRegex(release.ReleaseError, "Provides-Extra: numpy"):
+                release.inspect_wheel(wheel, "0.2.0")
 
     def test_third_party_notice_matches_repository_originals(self):
         subprocess.run([
@@ -406,8 +438,13 @@ class ReleaseInventoryTests(unittest.TestCase):
     def test_python_part_records_platform_and_real_freethreaded_abi(self):
         def write_wheel(directory: Path, name: str) -> None:
             with zipfile.ZipFile(directory / name, "w") as archive:
-                archive.writestr("fastdb4py-0.2.0.dist-info/METADATA", "Name: fastdb4py\nVersion: 0.2.0\n")
+                archive.writestr(
+                    "fastdb4py-0.2.0.dist-info/METADATA",
+                    "Name: fastdb4py\nVersion: 0.2.0\nProvides-Extra: numpy\nRequires-Dist: numpy; extra == \"numpy\"\n",
+                )
                 archive.writestr("fastdb4py/payload/__init__.py", "")
+                archive.writestr("fastdb4py/core/__init__.py", "")
+                archive.writestr("fastdb4py/core/_swig.py", "")
                 if "win_" in name:
                     machine = 0xAA64 if "win_arm64" in name else 0x8664
                     archive.writestr("fastdb4py/core/_fastdb4py.pyd", windows_image(machine))

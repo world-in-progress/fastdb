@@ -183,4 +183,5 @@ cython_debug/
 # PyPI configuration file
 .pypirc
 
-core
+fastdb4py/core/*
+!fastdb4py/core/__init__.py

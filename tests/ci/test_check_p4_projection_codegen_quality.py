@@ -498,7 +498,7 @@ class ProjectionMapTests(unittest.TestCase):
         }
         for crate in ("fastdb", "fastdb-sys"):
             relative = f"bindings/rust/{crate}/README.md"
-            changed = {**sources, relative: sources[relative].replace("0.4.0", "0.0.0")}
+            changed = {**sources, relative: sources[relative].replace("0.4.1", "0.0.0")}
             with self.subTest(crate=crate), self.assertRaises(MODULE.QualityError):
                 MODULE.check_documentation(changed.__getitem__)
 
