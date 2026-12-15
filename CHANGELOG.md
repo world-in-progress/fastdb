@@ -2,6 +2,13 @@
 
 All notable changes to `fastdb` and its bindings are documented here. Release entries are retained after publication. Historical implementation notes below preserve the evidence available at their original date.
 
+## 0.4.1
+
+- Make `numpy` an optional runtime extra (`fastdb4py[numpy]`) in `pyproject.toml`. Bare `fastdb4py` installs with zero runtime dependencies (no runtime NumPy installation; source builds still require build-time NumPy and the wheel retains the SWIG binding files on disk), and `fastdb4py.payload` plus the `fdb` CLI run without importing or loading `numpy`, `fastdb4py.core._swig`, or `fastdb4py.core._fastdb4py`.
+- Replace eager top-level imports in `fastdb4py/__init__.py` and `fastdb4py/core/__init__.py` with tracked PEP 562 lazy facades while keeping native binaries colocated in `fastdb4py/core/` and moving the generated SWIG Python wrapper to `fastdb4py/core/_swig.py` (wheel-only, excluded from sdists).
+- Enforce optional-`numpy` packaging metadata (`Provides-Extra: numpy` and extra-gated `Requires-Dist`) and the wheel/sdist `core/__init__.py` / `core/_swig.py` layout in `tools/check_python_package_inventory.py`, and verify `tests/python/payload` runs in an isolated environment without `numpy`.
+- Synchronize the Python, Rust, TypeScript/WASM, Java, and Core releases at 0.4.1.
+
 ## 0.4.0
 
 - Add Java payload code generation through `FDB_PAYLOAD_CODEGEN_TARGET_JAVA` and a Java 17+ JNI runtime in [`bindings/java`](bindings/java/README.md).

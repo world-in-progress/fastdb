@@ -269,6 +269,61 @@ class InventoryTests(unittest.TestCase):
                 | {"fastdb4py/core/_payload_ext.pyd"}
             )
 
+    def test_requires_lazy_core_init_and_wheel_only_swig_wrapper(self) -> None:
+        self.assertIn("fastdb4py/core/__init__.py", MODULE.STANDALONE_WHEEL_REQUIRED)
+        self.assertIn("fastdb4py/core/__init__.py", MODULE.WHEEL_REQUIRED)
+        self.assertIn("python/fastdb4py/core/__init__.py", MODULE.SDIST_REQUIRED)
+        self.assertIn("fastdb4py/core/_swig.py", MODULE.WHEEL_REQUIRED)
+        self.assertNotIn("python/fastdb4py/core/_swig.py", MODULE.SDIST_REQUIRED)
+        self.assertIn("python/fastdb4py/core/_swig.py", MODULE.SDIST_FORBIDDEN_GENERATED)
+        with self.assertRaises(MODULE.CheckError):
+            MODULE.reject_members(
+                {"python/fastdb4py/core/__init__.py", "python/fastdb4py/core/_swig.py"},
+                MODULE.SDIST_FORBIDDEN_GENERATED,
+                "sdist",
+                reason="generated SWIG wrapper",
+            )
+
+    def test_optional_numpy_metadata_contract(self) -> None:
+        valid_cases = (
+            b"Name: fastdb4py\nVersion: 0.4.1\n"
+            b"Provides-Extra: numpy\n"
+            b'Requires-Dist: numpy; extra == "numpy"\n\n',
+            b"Name: fastdb4py\nVersion: 0.4.1\n"
+            b"Provides-Extra: NumPy\n"
+            b"Requires-Dist: NumPy>=1.26; extra == 'numpy'\n\n",
+            b"Name: fastdb4py\nVersion: 0.4.1\n"
+            b"Provides-Extra: numpy\n"
+            b'Requires-Dist: numpy; (extra == "numpy") and python_version >= "3.10"\n\n',
+        )
+        for contents in valid_cases:
+            with self.subTest(valid=contents):
+                MODULE.check_optional_numpy_metadata(contents, "fixture")
+
+        invalid_cases = (
+            b"Name: fastdb4py\nVersion: 0.4.1\n\n",
+            b"Name: fastdb4py\nVersion: 0.4.1\n"
+            b"Requires-Dist: numpy\n\n",
+            b"Name: fastdb4py\nVersion: 0.4.1\n"
+            b"Provides-Extra: numpy\n\n",
+            b"Name: fastdb4py\nVersion: 0.4.1\n"
+            b"Provides-Extra: numpy\n"
+            b"Requires-Dist: numpy\n"
+            b'Requires-Dist: numpy; extra == "numpy"\n\n',
+            b"Name: fastdb4py\nVersion: 0.4.1\n"
+            b"Provides-Extra: numpy\n"
+            b'Requires-Dist: numpy; python_version >= "3.10"\n\n',
+            b"Name: fastdb4py\nVersion: 0.4.1\n"
+            b"Provides-Extra: numpy\n"
+            b'Requires-Dist: numpy; extra == "other"\n\n',
+            b"Name: fastdb4py\nVersion: 0.4.1\n"
+            b"Provides-Extra: numpy\n"
+            b'Requires-Dist: numpy; extra == "numpy" or python_version >= "3.10"\n\n',
+        )
+        for contents in invalid_cases:
+            with self.subTest(invalid=contents), self.assertRaises(MODULE.CheckError):
+                MODULE.check_optional_numpy_metadata(contents, "fixture")
+
 
 if __name__ == "__main__":
     unittest.main()

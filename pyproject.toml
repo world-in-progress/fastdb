@@ -1,13 +1,14 @@
 [project]
 name = "fastdb4py"
-version = "0.4.0"
+version = "0.4.1"
 description = "FastCarto database bindings"
 readme = "README.md"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.txt"]
 requires-python = ">=3.10"
-dependencies = [
-    "numpy",
-]
+dependencies = []
+
+[project.optional-dependencies]
+numpy = ["numpy"]
 
 [project.scripts]
 fdb = "fastdb4py.cli:main"
@@ -24,6 +25,7 @@ build-backend = "setuptools.build_meta"
 
 [dependency-groups]
 dev = [
+    "numpy",
     "pyarrow>=23.0.1",
     "pytest>=9.0.1",
     "setuptools>=77",

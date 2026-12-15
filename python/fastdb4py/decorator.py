@@ -3,7 +3,6 @@ from __future__ import annotations
 from typing import Any, get_type_hints, get_origin, get_args
 import typing
 
-from .registry import register_class
 from .type import OriginFieldType, get_origin_type, FIELD_TYPE_MAP
 
 # Types that are explicitly rejected
@@ -40,6 +39,15 @@ def feature(cls):
         cls.__init__ = __init__
 
     # 4. Register in class registry
+    try:
+        from .registry import register_class
+    except ModuleNotFoundError as exc:
+        if exc.name == "numpy" or (exc.name or "").startswith("numpy."):
+            raise ImportError(
+                "fastdb4py.feature requires numpy. "
+                "Install it with: pip install 'fastdb4py[numpy]'"
+            ) from exc
+        raise
     register_class(cls, allow_replace=True)
 
     # 5. Validate annotations (forward-ref tolerant, NO eager schema build)

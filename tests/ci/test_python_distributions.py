@@ -246,6 +246,44 @@ class PythonDistributionTests(unittest.TestCase):
         self.assertEqual(actual, selected_tests)
         self.assertTrue(actual.is_dir())
 
+    def test_optional_numpy_source_requires_lazy_core_and_extra_metadata(self):
+        (self.source / "python/fastdb4py/core").mkdir(parents=True, exist_ok=True)
+        (self.source / "python/fastdb4py/core/__init__.py").write_text("# lazy facade\n")
+        # Existing 0.2.1 fixture lacks Provides-Extra: numpy and core/_swig.py.
+        with self.assertRaisesRegex(ReleaseError, "Provides-Extra: numpy"):
+            self.inventory()
+
+        valid_meta = (
+            "Name: fastdb4py\n"
+            "Version: 0.2.1\n"
+            "Provides-Extra: numpy\n"
+            'Requires-Dist: numpy; extra == "numpy"\n'
+        )
+        self.archive({"PKG-INFO": valid_meta.encode("utf-8")})
+        for path in sorted(self.dist.glob("*.whl")):
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("fastdb4py-0.2.1.dist-info/METADATA", valid_meta)
+                archive.writestr("fastdb4py/core/__init__.py", "")
+                archive.writestr("fastdb4py/core/_swig.py", "")
+                if "win_" in path.name:
+                    machine = 0xAA64 if "win_arm64" in path.name else 0x8664
+                    archive.writestr("fastdb4py/core/_fastdb4py.pyd", windows_image(machine))
+                    archive.writestr("fastdb4py/core/_payload_ext.pyd", windows_image(machine))
+                else:
+                    archive.writestr("fastdb4py/core/_fastdb4py.so", b"native fixture")
+                    archive.writestr("fastdb4py/core/_payload_ext.so", b"native payload fixture")
+        self.assertEqual(len(self.inventory()), 36)
+
+        # Removing _swig.py from one wheel must fail the distribution inventory.
+        victim = self.dist / "fastdb4py-0.2.1-cp312-cp312-manylinux_2_28_x86_64.whl"
+        with zipfile.ZipFile(victim, "w") as archive:
+            archive.writestr("fastdb4py-0.2.1.dist-info/METADATA", valid_meta)
+            archive.writestr("fastdb4py/core/__init__.py", "")
+            archive.writestr("fastdb4py/core/_fastdb4py.so", b"native fixture")
+            archive.writestr("fastdb4py/core/_payload_ext.so", b"native payload fixture")
+        with self.assertRaisesRegex(ReleaseError, "fastdb4py/core/_swig.py"):
+            self.inventory()
+
 
 class PyPIBackfillWindowTests(unittest.TestCase):
     def test_expired_release_is_rejected_before_staging_missing_files(self):

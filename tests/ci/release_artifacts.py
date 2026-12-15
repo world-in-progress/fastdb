@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 from email.parser import BytesParser
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -278,6 +279,41 @@ def required_wheel_extensions(source: Path | None = None) -> tuple[str, ...]:
     return ("_fastdb4py",)
 
 
+def requires_optional_numpy_layout(source: Path | None = None) -> bool:
+    root = ROOT if source is None else source
+    return (root / "python/fastdb4py/core/__init__.py").is_file()
+
+
+_PACKAGE_INVENTORY_MODULE = None
+
+
+def _package_inventory_module():
+    global _PACKAGE_INVENTORY_MODULE
+    if _PACKAGE_INVENTORY_MODULE is None:
+        module_path = Path(__file__).resolve().parents[2] / "tools/check_python_package_inventory.py"
+        spec = importlib.util.spec_from_file_location("_fastdb_package_inventory", module_path)
+        if spec is None or spec.loader is None:
+            raise ReleaseError(f"Unable to load package inventory checker: {module_path}")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _PACKAGE_INVENTORY_MODULE = module
+    return _PACKAGE_INVENTORY_MODULE
+
+
+def check_optional_numpy_distribution_metadata(
+    data: bytes,
+    name: str,
+    source: Path | None = None,
+) -> None:
+    if not requires_optional_numpy_layout(source):
+        return
+    inventory = _package_inventory_module()
+    try:
+        inventory.check_optional_numpy_metadata(data, name)
+    except inventory.CheckError as error:
+        raise ReleaseError(str(error)) from error
+
+
 def check_wheel_extensions(
     archive: zipfile.ZipFile,
     wheel_platform: str,
@@ -286,7 +322,8 @@ def check_wheel_extensions(
 ) -> None:
     is_windows = wheel_platform.startswith("win_")
     suffix = ".pyd" if is_windows else ".so"
-    members = [PurePosixPath(member) for member in archive.namelist()]
+    raw_names = set(archive.namelist())
+    members = [PurePosixPath(member) for member in raw_names]
     for module in required_wheel_extensions(source):
         matches = [
             member.as_posix()
@@ -301,6 +338,10 @@ def check_wheel_extensions(
             )
         if is_windows:
             check_windows_binary(archive.read(matches[0]), WHEEL_PLATFORM_TARGETS[wheel_platform], name)
+    if requires_optional_numpy_layout(source):
+        for required_py in ("fastdb4py/core/__init__.py", "fastdb4py/core/_swig.py"):
+            if required_py not in raw_names:
+                raise ReleaseError(f"Wheel omits required lazy core module {required_py}: {name}")
 
 
 def inspect_wheel(path: Path, release_version: str) -> str:
@@ -310,7 +351,8 @@ def inspect_wheel(path: Path, release_version: str) -> str:
         metadata = [name for name in archive.namelist() if name.endswith(".dist-info/METADATA")]
         if len(metadata) != 1:
             raise ReleaseError(f"Invalid wheel metadata: {path.name}")
-        info = BytesParser().parsebytes(archive.read(metadata[0]))
+        metadata_bytes = archive.read(metadata[0])
+        info = BytesParser().parsebytes(metadata_bytes)
         if info["Name"] != "fastdb4py" or info["Version"] != release_version:
             raise ReleaseError(f"Unexpected wheel identity: {path.name}")
         license_directory = str(PurePosixPath(metadata[0]).parent / "licenses")
@@ -322,6 +364,7 @@ def inspect_wheel(path: Path, release_version: str) -> str:
             raise ReleaseError(f"Wheel omits the portable payload API: {path.name}")
         wheel_platform = path.stem.rsplit("-", 1)[-1]
         check_wheel_extensions(archive, wheel_platform, path.name)
+        check_optional_numpy_distribution_metadata(metadata_bytes, path.name)
     pieces = path.stem.split("-")
     return "cp314t" if pieces[-2] == "cp314t" else pieces[-3]
 

@@ -1,6 +1,6 @@
 # FastDB for Java
 
-`io.github.world-in-progress:fastdb-java:0.4.0` projects the portable payload C ABI into
+`io.github.world-in-progress:fastdb-java:0.4.1` projects the portable payload C ABI into
 Java 17 and later. Core compiles specs, builds and reads payloads, and generates
 source for all five targets. The Java JAR has no runtime dependencies.
 
@@ -12,7 +12,7 @@ dependency and import the API from `io.fastdb.payload`.
 <dependency>
     <groupId>io.github.world-in-progress</groupId>
     <artifactId>fastdb-java</artifactId>
-    <version>0.4.0</version>
+    <version>0.4.1</version>
 </dependency>
 ```
 
